@@ -3,7 +3,13 @@ name: Build Pauza APK
 on:
   push:
     branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
   workflow_dispatch:
+
+concurrency:
+  group: pauza-android-build
+  cancel-in-progress: true
 
 permissions:
   contents: read

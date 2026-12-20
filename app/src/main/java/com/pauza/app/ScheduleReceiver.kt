@@ -1,18 +1,41 @@
 package com.pauza.app
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import java.util.Calendar
 
 class ScheduleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
+        schedule(context)
         if (Schedule.enabled(context) && Schedule.packages(context).isNotEmpty()) {
             try {
                 val service = Intent(context, UsageMonitorService::class.java)
                 if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(service)
                 else context.startService(service)
             } catch (_: Exception) { }
+        }
+    }
+
+    companion object {
+        fun schedule(context: Context) {
+            val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val intent = Intent(context, ScheduleReceiver::class.java)
+                .setAction("com.pauza.app.TICK")
+            val pending = PendingIntent.getBroadcast(context, 71, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            alarm.cancel(pending)
+            val next = Calendar.getInstance().apply {
+                add(Calendar.MINUTE, 1)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            if (Build.VERSION.SDK_INT >= 23)
+                alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pending)
+            else alarm.set(AlarmManager.RTC_WAKEUP, next, pending)
         }
     }
 }

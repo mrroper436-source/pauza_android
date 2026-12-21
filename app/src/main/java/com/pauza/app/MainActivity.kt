@@ -518,6 +518,7 @@ class MainActivity : Activity() {
         try {
             val intent = Intent(this, UsageMonitorService::class.java)
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+            ScheduleReceiver.schedule(this)
         } catch (e: Exception) {
             Toast.makeText(this, "Не удалось запустить мониторинг: " + e.message, Toast.LENGTH_LONG).show()
         }

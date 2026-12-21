@@ -288,14 +288,19 @@ class MainActivity : Activity() {
         permissionsStatus.setTextColor(if (accessibilityEnabled) greenColor else redColor)
         if (::diagnosticsStatus.isInitialized) {
             val prefs = getSharedPreferences("pauza", MODE_PRIVATE)
+            val connected = prefs.getBoolean("accessibility_connected", false)
             val detected = prefs.getString("last_detected_package", null)
             val error = prefs.getString("overlay_error", null)
+            val overlayVisible = prefs.getBoolean("overlay_visible", false)
+            val policy = prefs.getBoolean("last_policy_should_block", false)
             diagnosticsStatus.text = when {
                 !accessibilityEnabled -> "Диагностика появится после включения службы."
-                detected == null -> "Служба подключена. Открой выбранное приложение для проверки обнаружения."
+                !connected -> "Служба включена в настройках, но Android не подключил её. Переключи службу выключить/включить."
                 error != null -> "Обнаружено: $detected\\nОшибка блокирующего окна: $error"
-                else -> "Последнее обнаружение: $detected\\nБлокирующее окно: " +
-                    if (prefs.getBoolean("overlay_visible", false)) "показано" else "скрыто"
+                detected == null -> "Служба подключена, событий приложений пока нет."
+                else -> "Последнее приложение: $detected\\nУсловие блокировки: " +
+                    (if (policy) "да" else "нет") + "; окно: " +
+                    (if (overlayVisible) "показано" else "не показано")
             }
         }
         selectedCount.text = "Выбрано приложений: " + selectedApps.size

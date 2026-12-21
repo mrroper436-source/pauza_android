@@ -467,7 +467,6 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Включи службу «Пауза» в специальных возможностях Android.", Toast.LENGTH_LONG).show()
             openAccessibilitySettings()
         } else {
-            ScheduleReceiver.schedule(this)
             Toast.makeText(
                 this,
                 "Сохранено. Пауза начнёт перекрывать выбранные приложения в заданное время, пока служба включена.",

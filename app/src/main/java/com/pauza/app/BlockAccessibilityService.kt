@@ -91,6 +91,18 @@ class BlockAccessibilityService : AccessibilityService() {
         if (!active) {
             blockedPackage = null
             sentHomeForPackage = null
+        } else {
+            // Also catch the case where the schedule starts while a selected app
+            // is already open (there may be no new window event at that boundary).
+            val current = foregroundPackage
+            if (blockedPackage == null && current != null &&
+                current in Schedule.packages(this)) {
+                blockedPackage = current
+                if (sentHomeForPackage != current) {
+                    sentHomeForPackage = current
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                }
+            }
         }
         val shouldBlock = active && blockedPackage != null
         prefs().edit()

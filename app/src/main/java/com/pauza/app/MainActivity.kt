@@ -272,52 +272,16 @@ class MainActivity : Activity() {
         if (::usageStatus.isInitialized) {
             refresh()
             if (Schedule.enabled(this) && Schedule.packages(this).isNotEmpty() &&
-                hasUsageAccess() && Settings.canDrawOverlays(this) &&
-                hasNotificationPermission()) {
+                hasUsageAccess() && Settings.canDrawOverlays(this)) {
                 startMonitor()
             }
         }
-    }
-
-    private val notificationRequestCode = 204
-
-    private fun hasNotificationPermission(): Boolean {
-        return Build.VERSION.SDK_INT < 33 ||
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
     }
 
     private fun requestNotificationPermissionThenStart() {
-        if (Build.VERSION.SDK_INT >= 33 && !hasNotificationPermission()) {
-            requestPermissions(
-                arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
-                notificationRequestCode
-            )
-            return
-        }
+        // POST_NOTIFICATIONS управляет видимостью уведомления, но не является
+        // условием запуска foreground service на Android 13+.
         startMonitor()
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == notificationRequestCode) {
-            if (hasNotificationPermission()) {
-                startMonitor()
-            } else {
-                Toast.makeText(
-                    this,
-                    "Разреши уведомления для «Паузы» в настройках Android, иначе статус работы не будет виден.",
-                    Toast.LENGTH_LONG
-                ).show()
-                try {
-                    startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(
-                        Settings.EXTRA_APP_PACKAGE, packageName
-                    ))
-                } catch (_: Exception) { openAppInfo() }
-            }
-        }
     }
 
     private fun hasUsageAccess(): Boolean {
@@ -562,7 +526,7 @@ class MainActivity : Activity() {
     }
 
     private fun startMonitor() {
-        if (!hasUsageAccess() || !Settings.canDrawOverlays(this) || !hasNotificationPermission()) return
+        if (!hasUsageAccess() || !Settings.canDrawOverlays(this)) return
         try {
             val intent = Intent(this, UsageMonitorService::class.java)
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)

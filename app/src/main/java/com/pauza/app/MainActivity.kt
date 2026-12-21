@@ -113,6 +113,13 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(20), dp(18), dp(30))
         }
         scroll.addView(body)
+        if (Build.VERSION.SDK_INT >= 35) {
+            scroll.setOnApplyWindowInsetsListener { view, windowInsets ->
+                val bars = windowInsets.getInsets(android.view.WindowInsets.Type.systemBars())
+                view.setPadding(0, bars.top, 0, bars.bottom)
+                windowInsets
+            }
+        }
 
         val brand = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

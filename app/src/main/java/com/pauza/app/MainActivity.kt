@@ -351,6 +351,7 @@ class MainActivity : Activity() {
         val installedPackages = apps.map { it.packageName }.toSet()
         selectedApps.retainAll(installedPackages)
 
+        val draftSelected = selectedApps.toMutableSet()
         val filtered = apps.toMutableList()
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -358,14 +359,14 @@ class MainActivity : Activity() {
         }
         val search = EditText(this).apply {
             hint = "Поиск по названию"
-            singleLine = true
+            setSingleLine(true)
             textSize = 15f
             setPadding(dp(14), dp(10), dp(14), dp(10))
             background = rounded(Color.rgb(247, 246, 250), 14, Color.rgb(235, 232, 241))
         }
         content.addView(search, LinearLayout.LayoutParams(-1, -2))
         content.addView(space(10))
-        val count = label("Выбрано: " + selectedApps.size, 13f, accentColor, true)
+        val count = label("Выбрано: " + draftSelected.size, 13f, accentColor, true)
         content.addView(count)
         content.addView(space(6))
         val list = ListView(this).apply {
@@ -381,7 +382,7 @@ class MainActivity : Activity() {
             override fun getItemId(position: Int) = filtered[position].packageName.hashCode().toLong()
             override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
                 val app = filtered[position]
-                val checked = selectedApps.contains(app.packageName)
+                val checked = draftSelected.contains(app.packageName)
                 val row = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -419,8 +420,8 @@ class MainActivity : Activity() {
         list.adapter = adapter
         list.setOnItemClickListener { _, _, position, _ ->
             val pkg = filtered[position].packageName
-            if (selectedApps.contains(pkg)) selectedApps.remove(pkg) else selectedApps.add(pkg)
-            count.text = "Выбрано: " + selectedApps.size
+            if (draftSelected.contains(pkg)) draftSelected.remove(pkg) else draftSelected.add(pkg)
+            count.text = "Выбрано: " + draftSelected.size
             adapter.notifyDataSetChanged()
         }
         content.addView(list, LinearLayout.LayoutParams(-1, dp(430)))
@@ -441,7 +442,11 @@ class MainActivity : Activity() {
             .setTitle("Приложения и игры")
             .setView(content)
             .setNegativeButton("Отмена", null)
-            .setPositiveButton("Готово") { _, _ -> refresh() }
+            .setPositiveButton("Готово") { _, _ ->
+                selectedApps.clear()
+                selectedApps.addAll(draftSelected)
+                refresh()
+            }
             .show()
     }
 
@@ -450,7 +455,7 @@ class MainActivity : Activity() {
             .setTitle("Снимите ограничение Android")
             .setMessage(
                 "Android блокирует специальные доступы у приложения, установленного из APK. " +
-                "Это защита системы, а не ошибка кнопки в Пауза.\n\n" +
+                "Это защита системы, а не сбой приложения.\n\n" +
                 "1. На странице сведений о «Паузе» нажмите ⋮ вверху справа.\n" +
                 "2. Выберите «Разрешить ограниченные настройки» и подтвердите PIN/биометрию.\n" +
                 "3. Вернитесь сюда и включите доступ к статистике и показ поверх окон.\n\n" +

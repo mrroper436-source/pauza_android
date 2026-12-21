@@ -41,7 +41,8 @@ class BlockAccessibilityService : AccessibilityService() {
                 AccessibilityEvent.TYPE_WINDOWS_CHANGED
             feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
             notificationTimeout = 50
-            flags = 0
+            // Needed for reliable TYPE_WINDOWS_CHANGED delivery and active-window fallback.
+            flags = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             packageNames = null
         }
         prefs().edit()
@@ -57,8 +58,7 @@ class BlockAccessibilityService : AccessibilityService() {
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             event.eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED) return
 
-        val pkg = event.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
-        // Ignore our own overlay and Android's system UI events.
+        val pkg = resolveForegroundPackage(event) ?: return
         if (pkg == packageName || pkg == "com.android.systemui") return
 
         foregroundPackage = pkg
@@ -76,12 +76,46 @@ class BlockAccessibilityService : AccessibilityService() {
             blockedPackage = pkg
             if (sentHomeForPackage != pkg) {
                 sentHomeForPackage = pkg
-                // Move the selected app behind the launcher, then keep the warning latched
-                // even though the next accessibility event will be from the launcher.
-                performGlobalAction(GLOBAL_ACTION_HOME)
+                // Put the blocking screen above the app first, then send the app home.
+                // Keep the screen latched while Android reports the launcher as foreground.
+                showBlockingScreen()
+                handler.postDelayed({
+                    if (blockedPackage == pkg && Schedule.enabled(this) && Schedule.active(this)) {
+                        performGlobalAction(GLOBAL_ACTION_HOME)
+                    }
+                }, 120L)
             }
         }
         applyPolicy()
+    }
+
+    /**
+     * TYPE_WINDOW_STATE_CHANGED normally carries the foreground package directly.
+     * TYPE_WINDOWS_CHANGED can be emitted by the system, so resolve the active
+     * application's root/window instead of treating the system package as the app.
+     */
+    private fun resolveForegroundPackage(event: AccessibilityEvent): String? {
+        fun usable(value: CharSequence?): String? {
+            val pkg = value?.toString()?.takeIf { it.isNotBlank() } ?: return null
+            return pkg.takeUnless { it == packageName || it == "com.android.systemui" || it == "android" }
+        }
+
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            usable(event.packageName)?.let { return it }
+        }
+
+        try {
+            usable(rootInActiveWindow?.packageName)?.let { return it }
+        } catch (_: Exception) { }
+
+        try {
+            return windows
+                .sortedByDescending { it.layer }
+                .firstNotNullOfOrNull { window ->
+                    try { usable(window.root?.packageName) } catch (_: Exception) { null }
+                }
+        } catch (_: Exception) { }
+        return null
     }
 
     private fun prefs() = getSharedPreferences("pauza", MODE_PRIVATE)

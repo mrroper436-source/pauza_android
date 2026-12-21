@@ -238,14 +238,14 @@ class MainActivity : Activity() {
         permissionsCard.addView(label("ОБЯЗАТЕЛЬНЫЙ ДОСТУП", 12f, accentColor, true))
         permissionsCard.addView(space(6))
         permissionsCard.addView(label(
-            "Для обнаружения запуска выбранных приложений Android требует включить службу специальных возможностей «Пауза». Она получает только события переключения окон, не читает текст и содержимое экрана. Блокирующее окно создаётся самой службой.",
+            "Пауза отслеживает только переключение между приложениями. Для этого включи службу специальных возможностей ниже. Содержимое экрана и нажатия клавиш не читаются.",
             13f
         ))
         permissionsCard.addView(space(12))
         permissionsStatus = label("", 14f, redColor, true)
         permissionsCard.addView(permissionsStatus)
         permissionsCard.addView(space(12))
-        permissionsCard.addView(action("Включить службу «Пауза»") {
+        permissionsCard.addView(action("Открыть специальные возможности") {
             openAccessibilitySettings()
         })
         addCard(body, permissionsCard)
@@ -455,7 +455,7 @@ class MainActivity : Activity() {
             ScheduleReceiver.schedule(this)
             Toast.makeText(
                 this,
-                "Расписание сохранено. События открытия приложений отслеживаются службой «Пауза».",
+                "Сохранено. Пауза начнёт перекрывать выбранные приложения в заданное время, пока служба включена.",
                 Toast.LENGTH_LONG
             ).show()
         }

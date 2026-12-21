@@ -32,14 +32,6 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/pauza_accessibility_service" />
         </service>
-        <receiver
-            android:name=".ScheduleReceiver"
-            android:enabled="true"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="com.pauza.app.TICK" />
-            </intent-filter>
-        </receiver>
+
     </application>
 </manifest>

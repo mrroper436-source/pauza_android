@@ -15,7 +15,9 @@
 
     <application
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:label="Пауза"
+        android:label="@string/app_name"
+        android:icon="@drawable/ic_pauza"
+        android:roundIcon="@drawable/ic_pauza"
         android:allowBackup="false">
         <activity
             android:name=".MainActivity"
@@ -32,7 +34,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Мониторинг использования приложений по включённому пользователем расписанию для показа блокирующего предупреждения" />
+                android:value="Мониторинг выбранных приложений по расписанию для показа предупреждения" />
         </service>
 
         <receiver

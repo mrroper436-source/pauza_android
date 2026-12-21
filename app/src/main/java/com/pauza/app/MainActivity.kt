@@ -272,8 +272,50 @@ class MainActivity : Activity() {
         if (::usageStatus.isInitialized) {
             refresh()
             if (Schedule.enabled(this) && Schedule.packages(this).isNotEmpty() &&
-                hasUsageAccess() && Settings.canDrawOverlays(this)) {
+                hasUsageAccess() && Settings.canDrawOverlays(this) &&
+                hasNotificationPermission()) {
                 startMonitor()
+            }
+        }
+    }
+
+    private val notificationRequestCode = 204
+
+    private fun hasNotificationPermission(): Boolean {
+        return Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestNotificationPermissionThenStart() {
+        if (Build.VERSION.SDK_INT >= 33 && !hasNotificationPermission()) {
+            requestPermissions(
+                arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+                notificationRequestCode
+            )
+            return
+        }
+        startMonitor()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == notificationRequestCode) {
+            if (hasNotificationPermission()) {
+                startMonitor()
+            } else {
+                Toast.makeText(
+                    this,
+                    "Разреши уведомления для «Паузы» в настройках Android, иначе статус работы не будет виден.",
+                    Toast.LENGTH_LONG
+                ).show()
+                try {
+                    startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(
+                        Settings.EXTRA_APP_PACKAGE, packageName
+                    ))
+                } catch (_: Exception) { openAppInfo() }
             }
         }
     }
@@ -514,14 +556,13 @@ class MainActivity : Activity() {
             if (Build.VERSION.SDK_INT >= 33) showRestrictedSettingsGuide() else openOverlaySettings()
             Toast.makeText(this, "Нужно разрешить показ поверх других окон.", Toast.LENGTH_LONG).show()
         } else {
-            startMonitor()
-            Toast.makeText(this, "Пауза запущена.", Toast.LENGTH_SHORT).show()
+            requestNotificationPermissionThenStart()
         }
         refresh()
     }
 
     private fun startMonitor() {
-        if (!hasUsageAccess() || !Settings.canDrawOverlays(this)) return
+        if (!hasUsageAccess() || !Settings.canDrawOverlays(this) || !hasNotificationPermission()) return
         try {
             val intent = Intent(this, UsageMonitorService::class.java)
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)

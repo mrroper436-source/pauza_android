@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.TimePickerDialog
 import android.content.Intent
-import android.net.Uri
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -236,22 +235,18 @@ class MainActivity : Activity() {
         addCard(body, enabledCard)
 
         val permissionsCard = card()
-        permissionsCard.addView(label("ДВА НЕОБХОДИМЫХ РАЗРЕШЕНИЯ", 12f, accentColor, true))
+        permissionsCard.addView(label("ОБЯЗАТЕЛЬНЫЙ ДОСТУП", 12f, accentColor, true))
         permissionsCard.addView(space(6))
         permissionsCard.addView(label(
-            "«Пауза» проверяет системную статистику использования, чтобы узнать, какое приложение открыто, и показывает поверх него предупреждение. Текст, сообщения и содержимое экрана не читаются. Проверка выполняется на телефоне.",
+            "Для обнаружения запуска выбранных приложений Android требует включить службу специальных возможностей «Пауза». Она получает только события переключения окон, не читает текст и содержимое экрана. Блокирующее окно создаётся самой службой.",
             13f
         ))
         permissionsCard.addView(space(12))
         permissionsStatus = label("", 14f, redColor, true)
         permissionsCard.addView(permissionsStatus)
         permissionsCard.addView(space(12))
-        permissionsCard.addView(action("Разрешить доступ к статистике использования") {
-            openUsageSettings()
-        })
-        permissionsCard.addView(space(8))
-        permissionsCard.addView(action("Разрешить показ поверх других окон") {
-            openOverlaySettings()
+        permissionsCard.addView(action("Включить службу «Пауза»") {
+            openAccessibilitySettings()
         })
         addCard(body, permissionsCard)
 
@@ -267,21 +262,13 @@ class MainActivity : Activity() {
         if (::permissionsStatus.isInitialized) refresh()
     }
 
-    private fun hasUsageAccess(): Boolean {
-        return try {
-            val ops = getSystemService(APP_OPS_SERVICE) as android.app.AppOpsManager
-            val mode = if (Build.VERSION.SDK_INT >= 29) {
-                ops.unsafeCheckOpNoThrow(
-                    "android:get_usage_stats", android.os.Process.myUid(), packageName
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                ops.checkOpNoThrow(
-                    "android:get_usage_stats", android.os.Process.myUid(), packageName
-                )
-            }
-            mode == android.app.AppOpsManager.MODE_ALLOWED
-        } catch (_: Exception) { false }
+    private fun isAccessibilityEnabled(): Boolean {
+        val expected = android.content.ComponentName(this, BlockAccessibilityService::class.java)
+            .flattenToString()
+        val enabledServices = Settings.Secure.getString(
+            contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ).orEmpty()
+        return enabledServices.split(':').any { it.equals(expected, ignoreCase = true) }
     }
 
     private fun refresh() {
@@ -289,12 +276,12 @@ class MainActivity : Activity() {
             startMinute / 60, startMinute % 60)
         endButton.text = String.format(Locale.getDefault(), "%02d:%02d",
             endMinute / 60, endMinute % 60)
-        val usageEnabled = hasUsageAccess()
-        val overlayEnabled = Settings.canDrawOverlays(this)
-        permissionsStatus.text =
-            "Статистика использования: " + (if (usageEnabled) "разрешена" else "НЕ РАЗРЕШЕНА") +
-            "\nПоказ поверх окон: " + (if (overlayEnabled) "разрешён" else "НЕ РАЗРЕШЁН")
-        permissionsStatus.setTextColor(if (usageEnabled && overlayEnabled) greenColor else redColor)
+        val accessibilityEnabled = isAccessibilityEnabled()
+        permissionsStatus.text = if (accessibilityEnabled)
+            "Служба обнаружения: ВКЛЮЧЕНА"
+        else
+            "Служба обнаружения: НЕ ВКЛЮЧЕНА — блокировка не работает"
+        permissionsStatus.setTextColor(if (accessibilityEnabled) greenColor else redColor)
         selectedCount.text = "Выбрано приложений: " + selectedApps.size
         refreshSelectedIcons()
     }
@@ -445,20 +432,11 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun openUsageSettings() {
+    private fun openAccessibilitySettings() {
         try {
-            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         } catch (_: Exception) {
-            Toast.makeText(this, "Не удалось открыть настройки статистики.", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun openOverlaySettings() {
-        try {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:" + packageName)))
-        } catch (_: Exception) {
-            Toast.makeText(this, "Не удалось открыть настройки показа поверх окон.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Не удалось открыть специальные возможности Android.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -470,33 +448,16 @@ class MainActivity : Activity() {
         } else if (selectedApps.isEmpty()) {
             Toast.makeText(this, "Сначала выбери хотя бы одно приложение.", Toast.LENGTH_LONG).show()
             return
-        } else if (!hasUsageAccess()) {
-            Toast.makeText(this, "Сначала разреши доступ к статистике использования.", Toast.LENGTH_LONG).show()
-            openUsageSettings()
-        } else if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Сначала разреши показ поверх других окон.", Toast.LENGTH_LONG).show()
-            openOverlaySettings()
+        } else if (!isAccessibilityEnabled()) {
+            Toast.makeText(this, "Включи службу «Пауза» в специальных возможностях Android.", Toast.LENGTH_LONG).show()
+            openAccessibilitySettings()
         } else {
-            val serviceIntent = Intent(this, UsageMonitorService::class.java)
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(serviceIntent)
-                } else {
-                    startService(serviceIntent)
-                }
-                ScheduleReceiver.schedule(this)
-                Toast.makeText(
-                    this,
-                    "Пауза включена. Обнаружение приложения может запаздывать на несколько секунд.",
-                    Toast.LENGTH_LONG
-                ).show()
-            } catch (error: Exception) {
-                Toast.makeText(
-                    this,
-                    "Не удалось запустить мониторинг: " + (error.message ?: error.javaClass.simpleName),
-                    Toast.LENGTH_LONG
-                ).show()
-            }
+            ScheduleReceiver.schedule(this)
+            Toast.makeText(
+                this,
+                "Расписание сохранено. События открытия приложений отслеживаются службой «Пауза».",
+                Toast.LENGTH_LONG
+            ).show()
         }
         refresh()
     }

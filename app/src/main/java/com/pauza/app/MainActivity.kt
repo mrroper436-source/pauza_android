@@ -248,7 +248,7 @@ class MainActivity : Activity() {
         permissionsCard.addView(accessibilityStatus)
         permissionsCard.addView(space(12))
         permissionsCard.addView(action("Открыть настройки специальных возможностей") {
-            openAccessibilitySettings()
+            showAccessibilityDisclosure()
         })
         permissionsCard.addView(space(8))
         permissionsCard.addView(action("Не удаётся включить? Инструкция Android") {
@@ -280,6 +280,30 @@ class MainActivity : Activity() {
                 ComponentName.unflattenFromString(it) == target
             }
         } catch (_: Exception) { false }
+    }
+
+    private fun showAccessibilityDisclosure() {
+        val prefs = getSharedPreferences("pauza", MODE_PRIVATE)
+        if (prefs.getBoolean("accessibility_disclosure_accepted", false)) {
+            openAccessibilitySettings()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Как работает служба «Пауза»")
+            .setMessage(
+                "Для своевременной блокировки выбранных приложений «Пауза» использует службу специальных возможностей Android. " +
+                "Служба получает название активного приложения, чтобы определить, выбрано ли оно вами и действует ли расписание. " +
+                "Затем приложение показывает поверх него ваше предупреждение. " +
+                "«Пауза» не читает текст, сообщения, пароли или содержимое экрана, не записывает нажатия и не отправляет эти сведения кому-либо. " +
+                "Проверка выполняется на этом телефоне. Вы можете не соглашаться и не включать службу."
+            )
+            .setNegativeButton("Не согласен", null)
+            .setPositiveButton("Согласен и продолжить") { _, _ ->
+                prefs.edit().putBoolean("accessibility_disclosure_accepted", true).apply()
+                openAccessibilitySettings()
+            }
+            .setCancelable(false)
+            .show()
     }
 
     private fun openAccessibilitySettings() {
@@ -515,8 +539,8 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Сначала выбери хотя бы одно приложение.", Toast.LENGTH_LONG).show()
             return
         } else if (!isAccessibilityServiceEnabled()) {
-            Toast.makeText(this, "Блокировка НЕ запущена: включи службу «Пауза» в специальных возможностях Android.", Toast.LENGTH_LONG).show()
-            openAccessibilitySettings()
+            Toast.makeText(this, "Чтобы продолжить, подтверди назначение службы и включи её в настройках Android.", Toast.LENGTH_LONG).show()
+            showAccessibilityDisclosure()
         } else {
             stopService(Intent(this, UsageMonitorService::class.java))
             ScheduleReceiver.schedule(this)

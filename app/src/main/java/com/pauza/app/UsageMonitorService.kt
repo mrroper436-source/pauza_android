@@ -142,6 +142,8 @@ class UsageMonitorService : Service() {
             gravity = Gravity.CENTER
             setPadding(dp(30), dp(30), dp(30), dp(30))
             setBackgroundColor(Color.rgb(28, 25, 36))
+            isClickable = true
+            isFocusable = true
             addView(TextView(this@UsageMonitorService).apply {
                 text = "ПАУЗА"
                 textSize = 13f

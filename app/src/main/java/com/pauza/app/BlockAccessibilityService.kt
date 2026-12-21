@@ -21,6 +21,7 @@ import android.widget.TextView
 class BlockAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var foregroundPackage: String? = null
+    private var sentHomeForPackage: String? = null
     private var blockingView: android.view.View? = null
     private val windowManager by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
 
@@ -59,6 +60,15 @@ class BlockAccessibilityService : AccessibilityService() {
         if (pkg == packageName || pkg == "com.android.systemui") return
 
         foregroundPackage = pkg
+        val blockedNow = Schedule.enabled(this) && Schedule.active(this) &&
+            pkg in Schedule.packages(this)
+        if (blockedNow && sentHomeForPackage != pkg) {
+            sentHomeForPackage = pkg
+            // Send the blocked app to the background immediately; the overlay remains visible.
+            handler.post { performGlobalAction(GLOBAL_ACTION_HOME) }
+        } else if (!blockedNow) {
+            sentHomeForPackage = null
+        }
         prefs().edit()
             .putString("last_detected_package", pkg)
             .putLong("last_detected_at", System.currentTimeMillis())
@@ -118,8 +128,12 @@ class BlockAccessibilityService : AccessibilityService() {
                 text = "На главный экран"
                 textSize = 16f
                 setOnClickListener {
-                    performGlobalAction(GLOBAL_ACTION_HOME)
+                    // Clear the blocked package first so the one-second policy check
+                    // cannot immediately put the blocking screen back over the launcher.
+                    foregroundPackage = null
+                    sentHomeForPackage = null
                     hideBlockingScreen()
+                    performGlobalAction(GLOBAL_ACTION_HOME)
                 }
             })
         }

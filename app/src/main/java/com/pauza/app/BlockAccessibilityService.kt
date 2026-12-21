@@ -22,6 +22,8 @@ class BlockAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var foregroundPackage: String? = null
     private var sentHomeForPackage: String? = null
+    // Keep the block latched after HOME changes the foreground package to the launcher.
+    private var blockedPackage: String? = null
     private var blockingView: android.view.View? = null
     private val windowManager by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
 
@@ -56,37 +58,45 @@ class BlockAccessibilityService : AccessibilityService() {
             event.eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED) return
 
         val pkg = event.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
-        // Ignore our own overlay's accessibility events; keep the app underneath it.
+        // Ignore our own overlay and Android's system UI events.
         if (pkg == packageName || pkg == "com.android.systemui") return
 
         foregroundPackage = pkg
-        val blockedNow = Schedule.enabled(this) && Schedule.active(this) &&
-            pkg in Schedule.packages(this)
-        if (blockedNow && sentHomeForPackage != pkg) {
-            sentHomeForPackage = pkg
-            // Send the blocked app to the background immediately; the overlay remains visible.
-            handler.post { performGlobalAction(GLOBAL_ACTION_HOME) }
-        } else if (!blockedNow) {
-            sentHomeForPackage = null
-        }
         prefs().edit()
             .putString("last_detected_package", pkg)
             .putLong("last_detected_at", System.currentTimeMillis())
             .putInt("last_accessibility_event", event.eventType)
             .apply()
+
+        val isBlocked = Schedule.enabled(this) &&
+            Schedule.active(this) &&
+            pkg in Schedule.packages(this)
+
+        if (isBlocked) {
+            blockedPackage = pkg
+            if (sentHomeForPackage != pkg) {
+                sentHomeForPackage = pkg
+                // Move the selected app behind the launcher, then keep the warning latched
+                // even though the next accessibility event will be from the launcher.
+                performGlobalAction(GLOBAL_ACTION_HOME)
+            }
+        }
         applyPolicy()
     }
 
     private fun prefs() = getSharedPreferences("pauza", MODE_PRIVATE)
 
     private fun applyPolicy() {
-        val pkg = foregroundPackage
-        val selected = pkg != null && pkg in Schedule.packages(this)
         val active = Schedule.enabled(this) && Schedule.active(this)
-        val shouldBlock = active && selected && pkg != packageName
+        if (!active) {
+            blockedPackage = null
+            sentHomeForPackage = null
+        }
+        val shouldBlock = active && blockedPackage != null
         prefs().edit()
             .putBoolean("last_policy_should_block", shouldBlock)
             .putBoolean("last_schedule_active", active)
+            .putString("latched_blocked_package", blockedPackage)
             .apply()
         if (shouldBlock) showBlockingScreen() else hideBlockingScreen()
     }
@@ -128,10 +138,13 @@ class BlockAccessibilityService : AccessibilityService() {
                 text = "На главный экран"
                 textSize = 16f
                 setOnClickListener {
-                    // Clear the blocked package first so the one-second policy check
-                    // cannot immediately put the blocking screen back over the launcher.
+                    // Acknowledge this block and return to the launcher. Opening the
+                    // selected app again during the schedule will trigger a new block.
                     foregroundPackage = null
+                    blockedPackage = null
                     sentHomeForPackage = null
+                    prefs().edit().remove("latched_blocked_package")
+                        .putBoolean("last_policy_should_block", false).apply()
                     hideBlockingScreen()
                     performGlobalAction(GLOBAL_ACTION_HOME)
                 }

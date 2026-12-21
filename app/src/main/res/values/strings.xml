@@ -1,5 +1,3 @@
 <resources>
     <string name="app_name">Пауза</string>
-    <string name="accessibility_service_label">Пауза — блокировка по расписанию</string>
-    <string name="accessibility_description">Определяет только название открытого приложения и показывает предупреждение для выбранных приложений по расписанию. Содержимое экранов не читается.</string>
 </resources>

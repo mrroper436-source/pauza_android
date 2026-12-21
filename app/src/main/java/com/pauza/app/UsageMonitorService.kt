@@ -1,5 +1,6 @@
 package com.pauza.app
 
+import android.app.AppOpsManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -27,10 +28,31 @@ class UsageMonitorService : Service() {
     private var panel: android.view.View? = null
     private val windowManager by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
 
+    private fun dp(value: Int) =
+        (value * resources.displayMetrics.density).toInt()
+
+    private fun hasUsageAccess(): Boolean {
+        return try {
+            val ops = getSystemService(APP_OPS_SERVICE) as AppOpsManager
+            val mode = if (Build.VERSION.SDK_INT >= 29) {
+                ops.unsafeCheckOpNoThrow(
+                    "android:get_usage_stats", android.os.Process.myUid(), packageName
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                ops.checkOpNoThrow(
+                    "android:get_usage_stats", android.os.Process.myUid(), packageName
+                )
+            }
+            mode == AppOpsManager.MODE_ALLOWED
+        } catch (_: Exception) { false }
+    }
+
     private val poll = object : Runnable {
         override fun run() {
             if (!Schedule.enabled(this@UsageMonitorService) ||
-                Schedule.packages(this@UsageMonitorService).isEmpty()) {
+                Schedule.packages(this@UsageMonitorService).isEmpty() ||
+                !hasUsageAccess() || !Settings.canDrawOverlays(this@UsageMonitorService)) {
                 hidePanel()
                 stopSelf()
                 return
@@ -38,7 +60,8 @@ class UsageMonitorService : Service() {
             updateForegroundApp()
             val pkg = foregroundPackage
             if (Schedule.active(this@UsageMonitorService) && pkg != null &&
-                pkg != packageName && pkg in Schedule.packages(this@UsageMonitorService)) {
+                pkg != packageName && pkg !in SYSTEM_EXCLUDED &&
+                pkg in Schedule.packages(this@UsageMonitorService)) {
                 showPanel()
             } else hidePanel()
             handler.postDelayed(this, 650L)
@@ -47,7 +70,10 @@ class UsageMonitorService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
+        if (!Settings.canDrawOverlays(this) || !hasUsageAccess()) {
+            stopSelf()
+            return
+        }
         createNotificationChannel()
         val builder = if (Build.VERSION.SDK_INT >= 26)
             Notification.Builder(this, "pauza_monitor")
@@ -76,10 +102,10 @@ class UsageMonitorService : Service() {
             val event = UsageEvents.Event()
             while (events != null && events.hasNextEvent()) {
                 events.getNextEvent(event)
-                val resumed = if (Build.VERSION.SDK_INT >= 29)
+                val resumed = if (Build.VERSION.SDK_INT >= 29) {
                     event.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
                         event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
-                else {
+                } else {
                     @Suppress("DEPRECATION")
                     event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
                 }
@@ -94,19 +120,33 @@ class UsageMonitorService : Service() {
         val view = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(52, 52, 52, 52)
-            setBackgroundColor(Color.rgb(23, 33, 43))
+            setPadding(dp(30), dp(30), dp(30), dp(30))
+            setBackgroundColor(Color.rgb(28, 25, 36))
             addView(TextView(this@UsageMonitorService).apply {
-                text = "Пауза"; textSize = 30f; gravity = Gravity.CENTER
+                text = "ПАУЗА"
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(Color.rgb(205, 190, 245))
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            })
+            addView(TextView(this@UsageMonitorService).apply {
+                text = "Сейчас время сделать перерыв"
+                textSize = 29f
+                gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
+                setPadding(0, dp(16), 0, dp(8))
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
             })
             addView(TextView(this@UsageMonitorService).apply {
                 text = Schedule.message(this@UsageMonitorService)
-                textSize = 18f; gravity = Gravity.CENTER
-                setTextColor(Color.WHITE); setPadding(0, 32, 0, 32)
+                textSize = 17f
+                gravity = Gravity.CENTER
+                setTextColor(Color.rgb(225, 222, 232))
+                setPadding(0, dp(12), 0, dp(28))
             })
             addView(Button(this@UsageMonitorService).apply {
                 text = "На главный экран"
+                textSize = 16f
                 setOnClickListener {
                     hidePanel()
                     val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
@@ -121,7 +161,10 @@ class UsageMonitorService : Service() {
         val params = WindowManager.LayoutParams(-1, -1, type,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT)
             .apply { gravity = Gravity.CENTER }
-        try { windowManager.addView(view, params); panel = view } catch (_: Exception) { }
+        try {
+            windowManager.addView(view, params)
+            panel = view
+        } catch (_: Exception) { }
     }
 
     private fun hidePanel() {
@@ -131,10 +174,16 @@ class UsageMonitorService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+
     override fun onDestroy() {
         handler.removeCallbacks(poll)
         hidePanel()
         super.onDestroy()
     }
+
     override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        private val SYSTEM_EXCLUDED = setOf("com.android.systemui", "android")
+    }
 }

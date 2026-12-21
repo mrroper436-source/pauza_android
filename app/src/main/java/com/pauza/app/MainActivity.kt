@@ -258,7 +258,7 @@ class MainActivity : Activity() {
 
         body.addView(action("СОХРАНИТЬ И ЗАПУСТИТЬ ПАУЗУ", true) { saveAndStart() })
         body.addView(space(12))
-        body.addView(label("Настройки хранятся на телефоне. Служба специальных возможностей не используется.", 12f))
+        body.addView(label("Настройки хранятся на телефоне. Читается только название открытого приложения.", 12f))
         setContentView(scroll)
         refresh()
     }

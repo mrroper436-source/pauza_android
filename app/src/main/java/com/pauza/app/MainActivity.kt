@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.TimePickerDialog
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -291,8 +292,8 @@ class MainActivity : Activity() {
         val usageEnabled = hasUsageAccess()
         val overlayEnabled = Settings.canDrawOverlays(this)
         permissionsStatus.text =
-            "Статистика использования: " + if (usageEnabled) "разрешена" else "НЕ РАЗРЕШЕНА" +
-            "\nПоказ поверх окон: " + if (overlayEnabled) "разрешён" else "НЕ РАЗРЕШЁН"
+            "Статистика использования: " + (if (usageEnabled) "разрешена" else "НЕ РАЗРЕШЕНА") +
+            "\nПоказ поверх окон: " + (if (overlayEnabled) "разрешён" else "НЕ РАЗРЕШЁН")
         permissionsStatus.setTextColor(if (usageEnabled && overlayEnabled) greenColor else redColor)
         selectedCount.text = "Выбрано приложений: " + selectedApps.size
         refreshSelectedIcons()

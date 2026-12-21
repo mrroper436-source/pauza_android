@@ -24,29 +24,23 @@ import android.widget.TextView
 class UsageMonitorService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var lastQuery = 0L
+    private var lastForegroundEvent = 0L
     private var foregroundPackage: String? = null
     private var panel: android.view.View? = null
     private val windowManager by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
 
-    private fun dp(value: Int) =
-        (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-    private fun hasUsageAccess(): Boolean {
-        return try {
-            val ops = getSystemService(APP_OPS_SERVICE) as AppOpsManager
-            val mode = if (Build.VERSION.SDK_INT >= 29) {
-                ops.unsafeCheckOpNoThrow(
-                    "android:get_usage_stats", android.os.Process.myUid(), packageName
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                ops.checkOpNoThrow(
-                    "android:get_usage_stats", android.os.Process.myUid(), packageName
-                )
-            }
-            mode == AppOpsManager.MODE_ALLOWED
-        } catch (_: Exception) { false }
-    }
+    private fun hasUsageAccess(): Boolean = try {
+        val ops = getSystemService(APP_OPS_SERVICE) as AppOpsManager
+        val mode = if (Build.VERSION.SDK_INT >= 29) {
+            ops.unsafeCheckOpNoThrow("android:get_usage_stats", android.os.Process.myUid(), packageName)
+        } else {
+            @Suppress("DEPRECATION")
+            ops.checkOpNoThrow("android:get_usage_stats", android.os.Process.myUid(), packageName)
+        }
+        mode == AppOpsManager.MODE_ALLOWED
+    } catch (_: Exception) { false }
 
     private val poll = object : Runnable {
         override fun run() {
@@ -54,17 +48,26 @@ class UsageMonitorService : Service() {
                 Schedule.packages(this@UsageMonitorService).isEmpty() ||
                 !hasUsageAccess() || !Settings.canDrawOverlays(this@UsageMonitorService)) {
                 hidePanel()
+                getSharedPreferences("pauza", 0).edit().putBoolean("monitor_running", false).apply()
                 stopSelf()
                 return
             }
             updateForegroundApp()
             val pkg = foregroundPackage
-            if (Schedule.active(this@UsageMonitorService) && pkg != null &&
-                pkg != packageName && pkg !in SYSTEM_EXCLUDED &&
-                pkg in Schedule.packages(this@UsageMonitorService)) {
-                showPanel()
-            } else hidePanel()
-            handler.postDelayed(this, 650L)
+            val shouldBlock = Schedule.active(this@UsageMonitorService) &&
+                pkg != null && pkg != packageName && pkg !in SYSTEM_EXCLUDED &&
+                pkg in Schedule.packages(this@UsageMonitorService)
+
+            getSharedPreferences("pauza", 0).edit()
+                .putBoolean("monitor_running", true)
+                .putString("last_foreground_package", pkg ?: "")
+                .putLong("last_foreground_at", lastForegroundEvent)
+                .putBoolean("schedule_active_now", Schedule.active(this@UsageMonitorService))
+                .putBoolean("selected_app_foreground", shouldBlock)
+                .apply()
+
+            if (shouldBlock) showPanel() else hidePanel()
+            handler.postDelayed(this, 500L)
         }
     }
 
@@ -82,7 +85,11 @@ class UsageMonitorService : Service() {
             .setContentTitle("Пауза активна")
             .setContentText("Проверка выбранных приложений по расписанию")
             .setOngoing(true).build())
-        lastQuery = System.currentTimeMillis() - 10_000L
+
+        // Перечитываем события с небольшим перекрытием, чтобы не терять
+        // переключения приложений из-за задержек планировщика Android.
+        lastQuery = System.currentTimeMillis() - 30_000L
+        updateForegroundApp()
         handler.post(poll)
     }
 
@@ -98,21 +105,34 @@ class UsageMonitorService : Service() {
         val now = System.currentTimeMillis()
         val manager = getSystemService(USAGE_STATS_SERVICE) as UsageStatsManager
         try {
-            val events = manager.queryEvents(lastQuery, now)
+            // Окно перекрытия 3 секунды: поздно доставленные события не пропадут.
+            val from = maxOf(0L, minOf(lastQuery, now - 3_000L))
+            val events = manager.queryEvents(from, now)
             val event = UsageEvents.Event()
+            var newestPackage: String? = null
+            var newestTime = lastForegroundEvent
             while (events != null && events.hasNextEvent()) {
                 events.getNextEvent(event)
                 val resumed = if (Build.VERSION.SDK_INT >= 29) {
-                    event.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
-                        event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+                    event.eventType == UsageEvents.Event.ACTIVITY_RESUMED
                 } else {
                     @Suppress("DEPRECATION")
                     event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
                 }
-                if (resumed) foregroundPackage = event.packageName
+                if (resumed && event.timeStamp >= newestTime && !event.packageName.isNullOrBlank()) {
+                    newestTime = event.timeStamp
+                    newestPackage = event.packageName
+                }
             }
-            lastQuery = now - 1200L
-        } catch (_: Exception) { }
+            if (newestPackage != null) {
+                foregroundPackage = newestPackage
+                lastForegroundEvent = newestTime
+            }
+            lastQuery = now
+        } catch (_: Exception) {
+            // Не сбрасываем последнее известное приложение при временной ошибке UsageStats.
+            lastQuery = now - 3_000L
+        }
     }
 
     private fun showPanel() {
@@ -178,6 +198,7 @@ class UsageMonitorService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(poll)
         hidePanel()
+        getSharedPreferences("pauza", 0).edit().putBoolean("monitor_running", false).apply()
         super.onDestroy()
     }
 

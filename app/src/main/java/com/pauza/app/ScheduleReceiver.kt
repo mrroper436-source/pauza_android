@@ -9,12 +9,24 @@ import android.os.Build
 import java.util.Calendar
 
 /**
- * Keeps the minute tick alive across device restarts. Blocking itself is handled
- * directly by BlockAccessibilityService, not by usage-stat polling.
+ * Restores the usage monitor after reboot and maintains the minute schedule tick.
  */
 class ScheduleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         schedule(context)
+        if (intent?.action == Intent.ACTION_BOOT_COMPLETED &&
+            Schedule.enabled(context) && Schedule.packages(context).isNotEmpty()) {
+            val serviceIntent = Intent(context, UsageMonitorService::class.java)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(serviceIntent)
+                } else {
+                    context.startService(serviceIntent)
+                }
+            } catch (_: Exception) {
+                // The user can restart monitoring from the app if Android blocks boot startup.
+            }
+        }
     }
 
     companion object {

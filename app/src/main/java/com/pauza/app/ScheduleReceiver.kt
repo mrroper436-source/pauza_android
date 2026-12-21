@@ -1,23 +1,43 @@
 package com.pauza.app
 
 import android.app.AlarmManager
+import android.app.AppOpsManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.provider.Settings
 import java.util.Calendar
 
 class ScheduleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         schedule(context)
-        if (Schedule.enabled(context) && Schedule.packages(context).isNotEmpty()) {
+        if (Schedule.enabled(context) && Schedule.packages(context).isNotEmpty() &&
+            hasUsageAccess(context) && Settings.canDrawOverlays(context)) {
             try {
                 val service = Intent(context, UsageMonitorService::class.java)
                 if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(service)
                 else context.startService(service)
             } catch (_: Exception) { }
         }
+    }
+
+    private fun hasUsageAccess(context: Context): Boolean {
+        return try {
+            val ops = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+            val mode = if (Build.VERSION.SDK_INT >= 29) {
+                ops.unsafeCheckOpNoThrow(
+                    "android:get_usage_stats", android.os.Process.myUid(), context.packageName
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                ops.checkOpNoThrow(
+                    "android:get_usage_stats", android.os.Process.myUid(), context.packageName
+                )
+            }
+            mode == AppOpsManager.MODE_ALLOWED
+        } catch (_: Exception) { false }
     }
 
     companion object {

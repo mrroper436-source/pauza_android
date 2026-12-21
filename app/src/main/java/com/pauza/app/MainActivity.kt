@@ -28,6 +28,7 @@ class MainActivity : Activity() {
 
     private lateinit var message: EditText
     private lateinit var permissionsStatus: TextView
+    private lateinit var diagnosticsStatus: TextView
     private lateinit var selectedCount: TextView
     private lateinit var selectedIcons: LinearLayout
     private lateinit var startButton: TextView
@@ -244,6 +245,9 @@ class MainActivity : Activity() {
         permissionsCard.addView(space(12))
         permissionsStatus = label("", 14f, redColor, true)
         permissionsCard.addView(permissionsStatus)
+        diagnosticsStatus = label("", 12f, mutedColor)
+        permissionsCard.addView(space(6))
+        permissionsCard.addView(diagnosticsStatus)
         permissionsCard.addView(space(12))
         permissionsCard.addView(action("Открыть специальные возможности") {
             openAccessibilitySettings()
@@ -282,6 +286,18 @@ class MainActivity : Activity() {
         else
             "Служба обнаружения: НЕ ВКЛЮЧЕНА — блокировка не работает"
         permissionsStatus.setTextColor(if (accessibilityEnabled) greenColor else redColor)
+        if (::diagnosticsStatus.isInitialized) {
+            val prefs = getSharedPreferences("pauza", MODE_PRIVATE)
+            val detected = prefs.getString("last_detected_package", null)
+            val error = prefs.getString("overlay_error", null)
+            diagnosticsStatus.text = when {
+                !accessibilityEnabled -> "Диагностика появится после включения службы."
+                detected == null -> "Служба подключена. Открой выбранное приложение для проверки обнаружения."
+                error != null -> "Обнаружено: $detected\\nОшибка блокирующего окна: $error"
+                else -> "Последнее обнаружение: $detected\\nБлокирующее окно: " +
+                    if (prefs.getBoolean("overlay_visible", false)) "показано" else "скрыто"
+            }
+        }
         selectedCount.text = "Выбрано приложений: " + selectedApps.size
         refreshSelectedIcons()
     }
@@ -443,7 +459,6 @@ class MainActivity : Activity() {
     private fun saveAndStart() {
         Schedule.save(this, startMinute, endMinute, enabled, selectedApps, message.text.toString())
         if (!enabled) {
-            stopService(Intent(this, UsageMonitorService::class.java))
             Toast.makeText(this, "Расписание сохранено и выключено.", Toast.LENGTH_SHORT).show()
         } else if (selectedApps.isEmpty()) {
             Toast.makeText(this, "Сначала выбери хотя бы одно приложение.", Toast.LENGTH_LONG).show()

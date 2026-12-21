@@ -2,7 +2,6 @@ package com.pauza.app
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
-import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Handler
@@ -14,21 +13,20 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 
+/**
+ * The only foreground-app detection path in Pauza.
+ * Android window-transition events identify the active app; no UsageStats polling
+ * or SYSTEM_ALERT_WINDOW permission is used.
+ */
 class BlockAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var foregroundPackage: String? = null
     private var blockingView: android.view.View? = null
     private val windowManager by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
 
-    private val scheduleCheck = object : Runnable {
+    private val scheduleBoundaryCheck = object : Runnable {
         override fun run() {
-            val selected = foregroundPackage?.let { it in Schedule.packages(this@BlockAccessibilityService) } == true
-            if (Schedule.enabled(this@BlockAccessibilityService) &&
-                Schedule.active(this@BlockAccessibilityService) && selected) {
-                showBlockingScreen()
-            } else {
-                hideBlockingScreen()
-            }
+            applyPolicy()
             handler.postDelayed(this, 1000L)
         }
     }
@@ -39,19 +37,47 @@ class BlockAccessibilityService : AccessibilityService() {
             eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
                 AccessibilityEvent.TYPE_WINDOWS_CHANGED
             feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
-            notificationTimeout = 0
+            notificationTimeout = 50
             flags = 0
+            packageNames = null
         }
-        handler.removeCallbacks(scheduleCheck)
-        handler.post(scheduleCheck)
+        prefs().edit()
+            .putBoolean("accessibility_connected", true)
+            .putLong("accessibility_connected_at", System.currentTimeMillis())
+            .apply()
+        handler.removeCallbacks(scheduleBoundaryCheck)
+        handler.post(scheduleBoundaryCheck)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        val pkg = event?.packageName?.toString() ?: return
+        if (event == null) return
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            event.eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED) return
+
+        val pkg = event.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
+        // Ignore our own overlay's accessibility events; keep the app underneath it.
         if (pkg == packageName || pkg == "com.android.systemui") return
+
         foregroundPackage = pkg
-        val shouldBlock = Schedule.enabled(this) &&
-            Schedule.active(this) && pkg in Schedule.packages(this)
+        prefs().edit()
+            .putString("last_detected_package", pkg)
+            .putLong("last_detected_at", System.currentTimeMillis())
+            .putInt("last_accessibility_event", event.eventType)
+            .apply()
+        applyPolicy()
+    }
+
+    private fun prefs() = getSharedPreferences("pauza", MODE_PRIVATE)
+
+    private fun applyPolicy() {
+        val pkg = foregroundPackage
+        val selected = pkg != null && pkg in Schedule.packages(this)
+        val active = Schedule.enabled(this) && Schedule.active(this)
+        val shouldBlock = active && selected && pkg != packageName
+        prefs().edit()
+            .putBoolean("last_policy_should_block", shouldBlock)
+            .putBoolean("last_schedule_active", active)
+            .apply()
         if (shouldBlock) showBlockingScreen() else hideBlockingScreen()
     }
 
@@ -92,8 +118,8 @@ class BlockAccessibilityService : AccessibilityService() {
                 text = "На главный экран"
                 textSize = 16f
                 setOnClickListener {
-                    hideBlockingScreen()
                     performGlobalAction(GLOBAL_ACTION_HOME)
+                    hideBlockingScreen()
                 }
             })
         }
@@ -107,7 +133,12 @@ class BlockAccessibilityService : AccessibilityService() {
         try {
             windowManager.addView(view, params)
             blockingView = view
-        } catch (_: Exception) {
+            prefs().edit().putBoolean("overlay_visible", true).remove("overlay_error").apply()
+        } catch (e: Exception) {
+            prefs().edit()
+                .putBoolean("overlay_visible", false)
+                .putString("overlay_error", e.javaClass.simpleName + ": " + (e.message ?: ""))
+                .apply()
             blockingView = null
         }
     }
@@ -116,6 +147,7 @@ class BlockAccessibilityService : AccessibilityService() {
         val view = blockingView ?: return
         try { windowManager.removeView(view) } catch (_: Exception) { }
         blockingView = null
+        prefs().edit().putBoolean("overlay_visible", false).apply()
     }
 
     override fun onInterrupt() {
@@ -123,13 +155,15 @@ class BlockAccessibilityService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
-        handler.removeCallbacks(scheduleCheck)
+        handler.removeCallbacks(scheduleBoundaryCheck)
+        prefs().edit().putBoolean("accessibility_connected", false).apply()
         hideBlockingScreen()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(scheduleCheck)
+        handler.removeCallbacks(scheduleBoundaryCheck)
+        prefs().edit().putBoolean("accessibility_connected", false).apply()
         hideBlockingScreen()
         super.onDestroy()
     }

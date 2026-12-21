@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.TimePickerDialog
 import android.content.Intent
+import android.content.ComponentName
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -28,8 +29,7 @@ class MainActivity : Activity() {
     private val selectedApps = mutableSetOf<String>()
 
     private lateinit var message: EditText
-    private lateinit var usageStatus: TextView
-    private lateinit var overlayStatus: TextView
+    private lateinit var accessibilityStatus: TextView
     private lateinit var selectedCount: TextView
     private lateinit var selectedIcons: LinearLayout
     private lateinit var startButton: TextView
@@ -237,26 +237,22 @@ class MainActivity : Activity() {
         addCard(body, enabledCard)
 
         val permissionsCard = card()
-        permissionsCard.addView(label("НАСТРОЙКА ДОСТУПОВ", 12f, accentColor, true))
+        permissionsCard.addView(label("ОБЯЗАТЕЛЬНЫЙ ДОСТУП", 12f, accentColor, true))
         permissionsCard.addView(space(6))
-        permissionsCard.addView(label("Нужно один раз разрешить Android видеть активное приложение и показывать предупреждение поверх него.", 13f))
-        permissionsCard.addView(space(14))
-        usageStatus = label("", 14f, redColor, true)
-        overlayStatus = label("", 14f, redColor, true)
-        permissionsCard.addView(usageStatus)
-        permissionsCard.addView(space(7))
-        permissionsCard.addView(overlayStatus)
-        permissionsCard.addView(space(14))
-        permissionsCard.addView(action("1. Разблокировать системные доступы") {
-            showRestrictedSettingsGuide()
+        permissionsCard.addView(label(
+            "Чтобы ловить открытие TikTok и других выбранных приложений без задержек, «Пауза» использует службу специальных возможностей. Она получает только имя открытого приложения — текст и содержимое экрана не читаются.",
+            13f
+        ))
+        permissionsCard.addView(space(12))
+        accessibilityStatus = label("", 14f, redColor, true)
+        permissionsCard.addView(accessibilityStatus)
+        permissionsCard.addView(space(12))
+        permissionsCard.addView(action("Открыть настройки специальных возможностей") {
+            openAccessibilitySettings()
         })
         permissionsCard.addView(space(8))
-        permissionsCard.addView(action("2. Доступ к статистике приложений") {
-            openUsageSettings()
-        })
-        permissionsCard.addView(space(8))
-        permissionsCard.addView(action("3. Разрешить показ поверх окон") {
-            openOverlaySettings()
+        permissionsCard.addView(action("Не удаётся включить? Инструкция Android") {
+            showAccessibilityRestrictedSettingsGuide()
         })
         addCard(body, permissionsCard)
 
@@ -269,21 +265,46 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (::usageStatus.isInitialized) {
-            refresh()
-            if (Schedule.enabled(this) && Schedule.packages(this).isNotEmpty() &&
-                hasUsageAccess() && Settings.canDrawOverlays(this)) {
-                startMonitor()
+        if (::accessibilityStatus.isInitialized) refresh()
+    }
+
+    private fun isAccessibilityServiceEnabled(): Boolean {
+        return try {
+            val target = ComponentName(this, BlockAccessibilityService::class.java)
+            val enabled = Settings.Secure.getString(
+                contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ) ?: return false
+            Settings.Secure.getInt(
+                contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0
+            ) == 1 && enabled.split(':').any {
+                ComponentName.unflattenFromString(it) == target
             }
+        } catch (_: Exception) { false }
+    }
+
+    private fun openAccessibilitySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        } catch (_: Exception) {
+            Toast.makeText(this, "Открой настройки Android → Специальные возможности.", Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun requestNotificationPermissionThenStart() {
-        // POST_NOTIFICATIONS управляет видимостью уведомления, но не является
-        // условием запуска foreground service на Android 13+.
-        startMonitor()
+    private fun showAccessibilityRestrictedSettingsGuide() {
+        AlertDialog.Builder(this)
+            .setTitle("Разреши службу «Паузы»")
+            .setMessage(
+                "На Android 13 и новее система может блокировать включение службы у приложения, установленного из APK.\n\n" +
+                "1. Открой сведения о приложении «Пауза».\n" +
+                "2. Нажми ⋮ вверху и выбери «Разрешить ограниченные настройки». Подтверди действие.\n" +
+                "3. Вернись в Специальные возможности → Установленные приложения → Пауза.\n" +
+                "4. Включи службу «Пауза».\n\n" +
+                "Служба видит только название активного приложения; чтение содержимого экранов отключено."
+            )
+            .setNegativeButton("Позже", null)
+            .setPositiveButton("Открыть сведения о приложении") { _, _ -> openAppInfo() }
+            .show()
     }
-
     private fun hasUsageAccess(): Boolean {
         return try {
             val ops = getSystemService(APP_OPS_SERVICE) as android.app.AppOpsManager
@@ -306,16 +327,12 @@ class MainActivity : Activity() {
             startMinute / 60, startMinute % 60)
         endButton.text = String.format(Locale.getDefault(), "%02d:%02d",
             endMinute / 60, endMinute % 60)
-        val usage = hasUsageAccess()
-        val overlay = Settings.canDrawOverlays(this)
-        usageStatus.text = "● Статистика использования: " + if (usage) "разрешена" else "не разрешена"
-        usageStatus.setTextColor(if (usage) greenColor else redColor)
-        overlayStatus.text = "● Показ поверх окон: " + if (overlay) "разрешён" else "не разрешён"
-        overlayStatus.setTextColor(if (overlay) greenColor else redColor)
+        val serviceEnabled = isAccessibilityServiceEnabled()
+        accessibilityStatus.text = "● Служба блокировки: " + if (serviceEnabled) "включена" else "НЕ ВКЛЮЧЕНА"
+        accessibilityStatus.setTextColor(if (serviceEnabled) greenColor else redColor)
         selectedCount.text = "Выбрано приложений: " + selectedApps.size
         refreshSelectedIcons()
     }
-
     private fun refreshSelectedIcons() {
         if (!::selectedIcons.isInitialized) return
         selectedIcons.removeAllViews()
@@ -463,22 +480,6 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun showRestrictedSettingsGuide() {
-        AlertDialog.Builder(this)
-            .setTitle("Снимите ограничение Android")
-            .setMessage(
-                "Android блокирует специальные доступы у приложения, установленного из APK. " +
-                "Это защита системы, а не сбой приложения.\n\n" +
-                "1. На странице сведений о «Паузе» нажмите ⋮ вверху справа.\n" +
-                "2. Выберите «Разрешить ограниченные настройки» и подтвердите PIN/биометрию.\n" +
-                "3. Вернитесь сюда и включите доступ к статистике и показ поверх окон.\n\n" +
-                "Доступ не включается автоматически — вы сами подтверждаете каждый переключатель."
-            )
-            .setNegativeButton("Позже", null)
-            .setPositiveButton("Открыть сведения о приложении") { _, _ -> openAppInfo() }
-            .show()
-    }
-
     private fun openAppInfo() {
         try {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -513,26 +514,14 @@ class MainActivity : Activity() {
         } else if (selectedApps.isEmpty()) {
             Toast.makeText(this, "Сначала выбери хотя бы одно приложение.", Toast.LENGTH_LONG).show()
             return
-        } else if (!hasUsageAccess()) {
-            if (Build.VERSION.SDK_INT >= 33) showRestrictedSettingsGuide() else openUsageSettings()
-            Toast.makeText(this, "Сначала разреши доступ к статистике приложений.", Toast.LENGTH_LONG).show()
-        } else if (!Settings.canDrawOverlays(this)) {
-            if (Build.VERSION.SDK_INT >= 33) showRestrictedSettingsGuide() else openOverlaySettings()
-            Toast.makeText(this, "Нужно разрешить показ поверх других окон.", Toast.LENGTH_LONG).show()
+        } else if (!isAccessibilityServiceEnabled()) {
+            Toast.makeText(this, "Блокировка НЕ запущена: включи службу «Пауза» в специальных возможностях Android.", Toast.LENGTH_LONG).show()
+            openAccessibilitySettings()
         } else {
-            requestNotificationPermissionThenStart()
+            stopService(Intent(this, UsageMonitorService::class.java))
+            ScheduleReceiver.schedule(this)
+            Toast.makeText(this, "Пауза включена. Переключись в выбранное приложение для проверки.", Toast.LENGTH_LONG).show()
         }
         refresh()
-    }
-
-    private fun startMonitor() {
-        if (!hasUsageAccess() || !Settings.canDrawOverlays(this)) return
-        try {
-            val intent = Intent(this, UsageMonitorService::class.java)
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
-            ScheduleReceiver.schedule(this)
-        } catch (e: Exception) {
-            Toast.makeText(this, "Не удалось запустить мониторинг: " + e.message, Toast.LENGTH_LONG).show()
-        }
     }
 }

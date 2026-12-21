@@ -36,7 +36,16 @@ class BlockAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        getSharedPreferences("pauza", 0).edit()
+        val prefs = getSharedPreferences("pauza", 0)
+        if (!prefs.getBoolean("accessibility_disclosure_accepted", false)) {
+            prefs.edit()
+                .putBoolean("accessibility_service_connected", false)
+                .putString("accessibility_last_error", "Требуется согласие пользователя в приложении «Пауза».")
+                .apply()
+            disableSelf()
+            return
+        }
+        prefs.edit()
             .putBoolean("accessibility_service_connected", true)
             .putString("accessibility_last_error", "")
             .apply()
